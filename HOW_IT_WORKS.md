@@ -146,7 +146,7 @@ GitHub Pages only hands out files. It can't run Python or a database. The choice
 ### Design decisions
 - **One typeface, two widths.** Archivo stretched wide for names, like the badge on a boot lid, and normal width for facts.
 - **Motion only when it explains something.** The photo you click grows into the next page (the browser's View Transitions feature), bars grow to their value, and generations fade into each other. If someone's device asks for less motion, all of it is off.
-- **Photos on black, names in a light serif.** Car makers present cars this way because it lets the car do the talking.
+- **Photos on black, few colours.** Car makers present cars this way because it lets the car do the talking.
 - **Yellow means one thing:** this is the match, or the best figure in a comparison. Used everywhere, it would mean nothing.
 - **Price and key numbers first, details further down.** Most people want five facts before fifty.
 - **"Not listed" instead of a blank or a guess,** and every price shows its source and date.

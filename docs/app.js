@@ -8,7 +8,7 @@
 // Cars come from data/cars.json. Questions go to the Python API when it's running
 // (on your own machine) and to worker.js, the in-browser engine, everywhere else.
 
-import { bodyOf, isElectric, lastNumber, latest, monthly, readQuestion, rivals, shortlist, SORTS as WANTED } from "./advisor.js";
+import { bodyOf, isElectric, lastNumber, latest, monthly, readQuestion, rivals, shortlist, SORTS as WANTED } from "./advisor.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
@@ -156,7 +156,7 @@ async function ask(question, draw) {
     return;
   }
   if (!worker) {
-    worker = new Worker("worker.js", { type: "module" });
+    worker = new Worker("worker.js?v=3", { type: "module" });
     worker.onmessage = ({ data }) => {
       if (data.id !== asked) return;
       if (data.error) listener({ error: "The car pages didn’t load. Check your connection, then search again." });
