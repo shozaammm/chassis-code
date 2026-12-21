@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chassis Code: search premium cars by generation</title>
+<meta name="description" content="Search the history, engines and specs of 92 premium cars. Every result names the exact generation it belongs to.">
+<meta name="theme-color" content="#686A6C">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23686A6C'/%3E%3Cpath d='M6 21h20v4H6z' fill='%23FFCB05'/%3E%3Cpath d='M6 8h20v9H6z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#ask">Skip to search</a>
+
+<header class="hero">
+  <nav class="top">
+    <a class="name" href="./">Chassis Code</a>
+    <div>
+      <a href="#how">How it works</a>
+      <a href="https://github.com/shozaammm/chassis-code">Source code</a>
+    </div>
+  </nav>
+
+  <div class="ask">
+    <h1>Ask about the W205 and get the W205.</h1>
+    <p>Cars keep their name for decades and change completely underneath it. This searches 92 premium cars and tells you which generation every answer belongs to.</p>
+    <form id="form" role="search">
+      <label class="sr" for="ask">Your question</label>
+      <input id="ask" name="q" type="search" autocomplete="off" enterkeyhint="search" minlength="2" maxlength="300" placeholder="Name a car, an engine or a chassis code" required>
+      <button>Search</button>
+    </form>
+    <ul class="examples" id="examples" aria-label="Example searches"></ul>
+  </div>
+
+  <p class="badge" id="badge" aria-hidden="true">W205</p>
+</header>
+
+<main>
+  <p class="status" id="status" role="status"></p>
+
+  <section class="answer" id="answer" aria-label="Search results" hidden>
+    <div class="strip" id="strip"></div>
+    <article class="best" id="best"></article>
+    <div class="others">
+      <h2>Other matches</h2>
+      <div id="others"></div>
+    </div>
+  </section>
+
+  <section class="how" id="how">
+    <h2>How a search works</h2>
+    <p class="lead">Your question goes through two searches at once. Neither is good enough alone.</p>
+    <div class="paths">
+      <div>
+        <h3>Exact words</h3>
+        <p>Finds names and part numbers such as M139 or GT3 RS. It has no idea that a “wagon” and an “estate” are the same thing.</p>
+      </div>
+      <div>
+        <h3>Meaning</h3>
+        <p>A small language model turns text into 384 numbers, and similar ideas land close together. It’s good with descriptions and shaky on codes.</p>
+      </div>
+    </div>
+    <p>The two rankings are merged, so a passage that does well in both rises to the top. If you name a chassis code, that generation goes first. Open “Why this result” on any match to see where each search placed it.</p>
+    <p id="where"></p>
+  </section>
+
+  <section class="cars">
+    <h2>Cars you can ask about</h2>
+    <div id="cars"></div>
+  </section>
+</main>
+
+<footer>
+  <p>Text comes from <a href="https://en.wikipedia.org/">Wikipedia</a> contributors under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, cut into passages. Each result links to the version it came from. Check figures with the manufacturer before you buy anything.</p>
+  <p>Built by <a href="https://github.com/shozaammm">Soham Mondal</a>. Not connected to any car maker.</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

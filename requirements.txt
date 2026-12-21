@@ -1,0 +1,8 @@
+psycopg[binary,pool]>=3.2
+requests
+beautifulsoup4
+numpy
+fastembed
+rank-bm25
+fastapi
+uvicorn

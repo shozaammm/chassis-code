@@ -1,0 +1,12 @@
+[
+  {"q": "What engine does the W205 C63 S have?", "car": "Mercedes-Benz C-Class (W205)", "needs": ["V8"], "trap": "W206 has a 4-cylinder"},
+  {"q": "What engine does the W206 C63 S E Performance have?", "car": "Mercedes-Benz C-Class (W206)", "needs": ["M139"], "trap": "W205 has a V8"},
+  {"q": "How much power does the AMG GT Black Series make?", "car": "Mercedes-AMG GT", "generation": "C190", "needs": ["537 kW"]},
+  {"q": "Which Mercedes was the F1 safety car from 2018 to 2021?", "car": "Mercedes-AMG GT", "generation": "C190", "needs": ["safety car", "2018 to 2021"]},
+  {"q": "What is the most powerful four-cylinder engine in production?", "car": "Mercedes-Benz C-Class (W206)", "needs": ["most powerful four-cylinder"]},
+  {"q": "power of the first AMG GT S", "car": "Mercedes-AMG GT", "generation": "C190", "needs": ["375 kW"]},
+  {"q": "What engine is in the E46 M3?", "car": "BMW M3", "generation": "E46", "needs": ["S54"], "trap": "other M3 generations"},
+  {"q": "E92 M3 V8 engine details", "car": "BMW M3", "generation": "E90", "needs": ["S65"]},
+  {"q": "How many E30 M3s were built?", "car": "BMW M3", "generation": "E30", "needs": ["17,970"]},
+  {"q": "Which cars replaced the 720S at McLaren?", "car": "McLaren 720S", "needs": ["750S"]}
+]

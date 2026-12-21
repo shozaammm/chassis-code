@@ -1,0 +1,146 @@
+# How everything here works
+
+Read this with the code open beside it. Each part says what the file does, why it's built that way, and what to try.
+
+## The whole thing in one minute
+
+Think of a race team.
+
+| Race team | This project |
+|---|---|
+| Collect data from every session | `fetch.py` downloads the pages |
+| Cut the laps into corners and label them | `chunker.py` cuts pages into labelled pieces |
+| Turn "feels loose in turn 3" into numbers | `embed.py` turns text into numbers |
+| File it all in the garage | `ingest.py` stores it in Postgres |
+| Engineer finds the right trace when asked | `retrieve.py` searches |
+| Radio between driver and engineer | `api.py` carries the question and the answer |
+| The steering wheel display | `docs/` is the page people see |
+
+There are two halves. **Preparation** runs once, on your machine, and can be slow. **Answering** runs on every question and has to be fast. Do the heavy work in the garage, not during the pit stop.
+
+---
+
+## Half 1: preparation
+
+### `cars.py`: the list
+Brand and Wikipedia page for each car. No logic, so changing the car list never risks breaking the code.
+
+### `fetch.py`: download
+Asks Wikipedia for each page and saves it in `data/wiki/`.
+
+- **Why save copies?** If a page changed between two test runs, you couldn't tell whether your code or the page moved the score.
+- **Why keep the `revid`?** It's the exact version of the page, so a citation still points at the same text years later.
+- **Why one at a time?** Wikipedia replies `429` ("too many requests") if you rush, and says how long to wait. The first version ignored that and got stuck. Now it waits.
+
+### `chunker.py`: cut and label
+The most important file. Search can only be as good as the pieces it searches.
+
+1. `read_page` walks down the page and remembers which heading it's under.
+2. `infobox_lines` and `table_lines` turn tables into lines like `Model: C 63 S; Power: 375 kW`. A bare `375 kW` means nothing once it's cut away from its column title.
+3. `chunk_page` puts a label on top of every piece:
+   `BMW M3 | E46 generation (2000–2006) | Engine`
+4. `pack` keeps each piece under a size limit.
+
+- **Why cut by section, not every 1,000 characters?** Fixed cuts split a thought in half. Sections are already complete thoughts.
+- **Why the generation label?** Every generation is a different car sharing one name. Without the label, "it has a V8" could belong to any of them.
+- **Why a size limit?** The embedding model reads 512 tokens (word pieces) and silently ignores the rest. When this was measured, 248 pieces were too long, mostly tables, because numbers use more tokens. So tables get a smaller limit.
+
+### `embed.py`: text into numbers
+A small free model turns each piece into 384 numbers, called an **embedding**. Pieces with similar meaning get similar numbers.
+
+Picture a map where cars are placed by character. A 911 GT3 sits near a Huracán and far from an Alphard. An embedding is a position on a map like that, with 384 directions instead of 2.
+
+Results are cached, so re-running only computes pieces that changed.
+
+### `schema.sql`, `db.py` and `ingest.py`: store
+- `schema.sql` is the table's design: one row per piece, a column per label, plus `embedding vector(384)`. That column type comes from **pgvector**, an add-on that lets Postgres compare embeddings.
+- `db.py` is the only file that knows the database's address. The `pool` keeps connections open, because reconnecting for every search wastes time.
+- `ingest.py` runs the chain: cut, embed, store. If anything fails midway, the old data stays untouched.
+
+### `check_chunks.py`: did anything go missing?
+Checks that every car arrived, that the M3 has all six generations, that numbers survived cleaning. If a page silently fails to load, nothing crashes. Search just gets worse and you never learn why. This file caught a real bug where `2,630 mm` had become `2, 630 mm`.
+
+---
+
+## Half 2: answering
+
+### `retrieve.py`: the search
+
+**Keyword search (BM25).** Counts matching words, and rare words count for more. "M139" says a lot about a passage; "engine" says almost nothing. Great for codes, blind to meaning.
+
+**Meaning search.** Turns the question into 384 numbers and finds the nearest pieces. Great for descriptions, shaky on codes.
+
+**Merging (reciprocal rank fusion).** The two scores use different scales, like lap times and tyre temperatures, so you can't add them. Instead each piece gets points for its *position* in each list: `1 / (60 + place)`. Doing well in both beats winning one.
+
+**Chassis codes first.** If the question names a code such as W205, pieces from that generation move to the front. This fixed W206 passages appearing under W205 questions.
+
+### `test_search.py` and `tests_search.json`: is it any good?
+Questions with known answers, scored for each method. This is an **eval**. Without it, "I improved the search" is a feeling. It's a stopwatch: change one thing, run the lap again.
+
+### `api.py`: the backend
+A **backend** is a program that waits for requests and replies. An **API** is the list of requests it understands. This one has two:
+
+- `/api/health`: are you there?
+- `/api/search?q=...`: here's a question, send the results back.
+
+It replies in **JSON**, plain text that both Python and JavaScript can read. It also hands out the web page itself.
+
+---
+
+## The page: `docs/`
+
+| File | Job |
+|---|---|
+| `index.html` | What's on the page |
+| `style.css` | How it looks |
+| `app.js` | What happens when you use it |
+| `worker.js` | The search engine for the live site |
+| `data/` | The pieces and embeddings, packed by `export.py` |
+
+### Following one search
+1. You press Search. `app.js` stops the page from reloading and puts your question in the address bar, so you can share the link.
+2. It asks: is the Python API here? On your machine, yes. On GitHub, no.
+3. **With the API:** it calls `/api/search`, which runs `retrieve.py`, which asks Postgres.
+   **Without it:** it passes the question to `worker.js`.
+4. Either way it gets the same kind of list back, and `show()` draws it.
+
+`show()` doesn't know which engine replied. That's a useful pattern: agree on the shape of the answer, and you can swap the engine without touching the car.
+
+### Why is there a second engine?
+GitHub Pages only hands out files. It can't run Python or a database. The choices were to rent a server, or to move the search into the visitor's browser.
+
+- `export.py` packs everything into two files. Each embedding number shrinks from 4 bytes to 1, which makes that file four times smaller. On 16 test questions the first result never changed.
+- `worker.js` repeats the steps in `retrieve.py`, in JavaScript.
+- It's a **worker**, a second thread, so the page doesn't freeze while it searches.
+- The language model is about 34 MB, so it loads only when someone searches. Exact-word results show first, then the full results replace them.
+
+**The cost:** the search logic exists twice. Change `retrieve.py` and you must change `worker.js` too. A project with more data would need a real server.
+
+### Design decisions
+- **Nardo grey** is a paint car people recognise. **Yellow**, like a brake caliper, means one thing only: this is the match.
+- The giant code changes with your result, because the code is the whole point.
+- The strip shows every generation of the car, so you can see which one you got and which you didn't.
+- All text is Archivo, a typeface that can stretch wide like the lettering on a boot lid.
+
+---
+
+## Try these
+Change one thing, then run `ingest.py` if you touched the chunker, and `test_search.py` either way.
+
+1. In `retrieve.py`, delete the `if asked and method == "hybrid"` step. Search for the W205 C 63. What sneaks back in?
+2. In `chunker.py`, take `generation` out of `label`. What happens to the test scores?
+3. Add a car to `cars.py`, then run `fetch.py`, `ingest.py` and `export.py`.
+4. Add a question you know the answer to in `tests_search.json`.
+
+## Questions an interviewer might ask
+Answer out loud first, then check above.
+
+1. Why use two searches instead of one?
+2. Why merge by position and not by score?
+3. How do you know a change made the search better?
+4. Why does every piece carry its generation?
+5. What breaks if you have a million pieces instead of three thousand? *(The browser version: too much to download. Postgres would also need an index to stay fast.)*
+6. What does it do when the answer isn't in the data? *(It still returns the nearest pieces. That's a known weakness.)*
+
+## What's missing
+It finds passages; it doesn't write answers. The next step gives the top passages to a language model with the instruction "answer only from these, and cite them". That's the G in RAG: retrieval, then **generation**.
