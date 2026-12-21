@@ -162,7 +162,10 @@ def chunk_page(page):
     # First gather everything under the same heading, then cut it to size.
     groups = {}
     for h2, heading, kind, lines in read_page(page):
-        lines = [x for x in lines if len(x) > 2]
+        # Skip stray footnotes and lead-ins ("*With optional package", "Engines available:"):
+        # they match searches but tell the reader nothing.
+        lines = [x for x in lines if len(x) > 2 and not x.startswith("*")
+                 and not (kind == "text" and len(x) < 90 and x.endswith(":"))]
         if lines:
             groups.setdefault((h2, heading, kind), []).extend(lines)
     chunks = []

@@ -60,6 +60,15 @@ Results are cached, so re-running only computes pieces that changed.
 ### `check_chunks.py`: did anything go missing?
 Checks that every car arrived, that the M3 has all six generations, that numbers survived cleaning. If a page silently fails to load, nothing crashes. Search just gets worse and you never learn why. This file caught a real bug where `2,630 mm` had become `2, 630 mm`.
 
+### `photos.py`, `india.py` and `catalogue.py`: the car pages
+Searching text is good for "what engine did it have?" and bad for "under ₹1 crore with a big boot". The second kind needs a **table of facts**. These three files build it.
+
+- `photos.py` downloads each generation's photo from Wikimedia Commons, with the photographer's name and licence. Free to use doesn't mean free of credit.
+- `india.py` reads price, power, boot and versions from one page per car on Autocar India. The page carries its data as JSON for its own use, which is far more reliable than reading the visible text. If a fact isn't there, it's left out. It never guesses.
+- `catalogue.py` joins everything into one record per car.
+
+**The trap:** India often sells the previous generation. The first version showed the new Audi Q7's photo beside the old Q7's price. The price page never says "4M", but it does give the car's length and wheelbase, so `sold_generation` compares those with each generation and picks the closest. That fixed five cars. The two Q7s are within 4 mm of each other, so that one is written in by hand, with the reason beside it.
+
 ---
 
 ## Half 2: answering
@@ -93,18 +102,22 @@ It replies in **JSON**, plain text that both Python and JavaScript can read. It 
 |---|---|
 | `index.html` | What's on the page |
 | `style.css` | How it looks |
-| `app.js` | What happens when you use it |
+| `app.js` | Every screen: home, cars, one car, compare, answers, how it works |
 | `worker.js` | The search engine for the live site |
-| `data/` | The pieces and embeddings, packed by `export.py` |
+| `data/` | The cars, from `catalogue.py`, and the search pieces, from `export.py` |
+| `img/` | The photos |
+
+### One page, many screens
+There's a single HTML file. The part of the address after `#` says which screen to draw: `#/car/bmw-m5`, `#/compare/bmw-x5-g05,audi-q7`. When it changes, `show()` picks the matching function. That's why moving around is instant, and why every screen has a link you can share.
 
 ### Following one search
-1. You press Search. `app.js` stops the page from reloading and puts your question in the address bar, so you can share the link.
+1. You press Search. If you typed a car's name or code, you go straight to its page. Otherwise it's treated as a question.
 2. It asks: is the Python API here? On your machine, yes. On GitHub, no.
 3. **With the API:** it calls `/api/search`, which runs `retrieve.py`, which asks Postgres.
    **Without it:** it passes the question to `worker.js`.
-4. Either way it gets the same kind of list back, and `show()` draws it.
+4. Either way it gets the same kind of list back, and `answers()` draws it.
 
-`show()` doesn't know which engine replied. That's a useful pattern: agree on the shape of the answer, and you can swap the engine without touching the car.
+`answers()` doesn't know which engine replied. That's a useful pattern: agree on the shape of the answer, and you can swap the engine without touching the car.
 
 ### Why is there a second engine?
 GitHub Pages only hands out files. It can't run Python or a database. The choices were to rent a server, or to move the search into the visitor's browser.
@@ -117,10 +130,10 @@ GitHub Pages only hands out files. It can't run Python or a database. The choice
 **The cost:** the search logic exists twice. Change `retrieve.py` and you must change `worker.js` too. A project with more data would need a real server.
 
 ### Design decisions
-- **Nardo grey** is a paint car people recognise. **Yellow**, like a brake caliper, means one thing only: this is the match.
-- The giant code changes with your result, because the code is the whole point.
-- The strip shows every generation of the car, so you can see which one you got and which you didn't.
-- All text is Archivo, a typeface that can stretch wide like the lettering on a boot lid.
+- **Photos on black, names in a light serif.** Car makers present cars this way because it lets the car do the talking.
+- **Yellow means one thing:** this is the match, or the best figure in a comparison. Used everywhere, it would mean nothing.
+- **Price and key numbers first, details further down.** Most people want five facts before fifty.
+- **"Not listed" instead of a blank or a guess,** and every price shows its source and date.
 
 ---
 
