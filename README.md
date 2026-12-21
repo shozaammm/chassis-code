@@ -10,7 +10,9 @@ What you can do:
 
 - **Look up a car:** photo, India price for every version, power, boot space, dimensions, and all its generations.
 - **Compare up to three** side by side.
-- **Ask a question** and get the passage that answers it, with its source.
+- **Describe the car you want**, like "7-seat SUV under 1.5 crore", and get a shortlist that shows how it read you.
+- **Ask a question** and get the closest line from the source, quoted word for word, with the full passage under it.
+- **Work out a monthly payment** and see close rivals on every car sold in India.
 
 The question part is the search half of a RAG (retrieval-augmented generation) system. It finds and cites the right passage; it doesn't write answers yet.
 
@@ -33,15 +35,18 @@ GitHub Pages can't run Python, so the live site runs the same steps in the brows
 
 ## Results
 
-Ten questions with known answers. A result counts only if it has the right car, the right generation and the fact itself.
+Forty questions with known answers. A result counts only if it has the right car, the right generation and the fact itself.
 
-| Method | In the top 5 | Ranked first |
-|---|---|---|
-| Keyword only | 9 / 10 | 5 / 10 |
-| Meaning only | 10 / 10 | 6 / 10 |
-| Both | 10 / 10 | 8 / 10 |
+| Method | In the top 5 |
+|---|---|
+| Exact words only | 34 of 40 |
+| Meaning only | 33 of 40 |
+| **Both together** | **39 of 40** |
 
-These questions were written while looking at the source text, so they're on the easy side. A harder set is next. On 16 questions, the browser and Python versions gave the same first result every time.
+- The right passage comes first 26 times out of 40. The quoted line holds the fact 24 times out of 40.
+- Tried and left out: a cross-encoder reranker and a car-name boost. Neither beat the plain version on the 15 questions kept aside for checking.
+- The questions were written alongside the search, not collected from real users.
+- `node test_advisor.mjs` checks that 13 buying questions and these 40 fact questions each go to the right place.
 
 ## Run it
 

@@ -8,6 +8,8 @@
 // Cars come from data/cars.json. Questions go to the Python API when it's running
 // (on your own machine) and to worker.js, the in-browser engine, everywhere else.
 
+import { bodyOf, isElectric, lastNumber, latest, monthly, readQuestion, rivals, shortlist, SORTS as WANTED } from "./advisor.js";
+
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -28,25 +30,13 @@ const fill = (...nodes) => main.replaceChildren(...nodes.filter(Boolean));
 /* ---------- The cars ---------- */
 
 let cars = [], credits = {}, byTitle = new Map(), byId = new Map();
-// The generation to show first: the one India sells, or the newest.
-const latest = (car) => car.india?.generation ?? car.generations.length - 1;
 const full = (car) => (car.name.startsWith(car.brand) || car.title.startsWith(car.name) ? car.name : `${car.brand} ${car.name}`);
 const link = (car, n = latest(car)) => `#/car/${car.id}` + (n === latest(car) ? "" : `/${n}`);
 const plain = (text) => text.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, " ").trim();
 
 const money = (lakh) => (lakh >= 100 ? `₹${(lakh / 100).toFixed(2)} crore` : `₹${+lakh.toFixed(1)} lakh`);
 const priceRange = ({ low, high }) => (high && high !== low ? `${money(low)} to ${money(high)}` : money(low));
-const lastNumber = (text, unit) => { const m = (text || "").match(new RegExp(`([\\d,.]+)\\s?${unit}`)); return m ? +m[1].replace(/,/g, "") : null; };
 const firstOf = (text) => (text || "").split(/(?<=\)),? |, (?=[A-Z0-9])/)[0];
-
-function bodyOf(car) {
-  const text = `${car.generations[latest(car)].specs.Body || ""}`;
-  if (/SUV|crossover|off-road/i.test(text)) return "SUV";
-  if (/van|MPV/i.test(text)) return "MPV";
-  if (/saloon|sedan|estate|wagon|hatch|liftback/i.test(text) && !/2-door/i.test(text.slice(0, 12))) return "Saloon, estate or hatch";
-  return "Coupé or convertible";
-}
-const isElectric = (car) => { const s = car.generations[latest(car)].specs; return car.india?.fuel ? car.india.fuel === "Electric" : !s.Engines && !!s["Electric motor"]; };
 
 /* ---------- Small shared pieces ---------- */
 
@@ -209,7 +199,7 @@ const whereIn = (hit) => [hit.generation, hit.section === "Overview" ? (hit.kind
 
 /* ---------- Screens ---------- */
 
-const TRIES = ["What engine is in the W206 C 63 S?", "Which AMG was the F1 safety car in 2019?", "911 with a hybrid engine"];
+const TRIES = ["What engine is in the W206 C 63 S?", "7-seat SUV under 1.5 crore", "Fastest electric car under 1 crore"];
 const HERO = "mercedes-amg-gt", LEAD = ["porsche-911-992", "mercedes-benz-s-class-w223", "bmw-m5", "land-rover-defender-l663", "audi-q8"];
 
 function home() {
@@ -217,14 +207,43 @@ function home() {
   fill(
     el("section", { className: "hero" }, el("img", { src: `img/${photo}.webp`, alt: "", fetchpriority: "high" }),
       el("div", {}, el("h1", {}, "Know exactly which car you’re looking at"),
-        el("p", {}, "Prices, power, boot space and every generation of 92 premium cars. Look one up, compare a few, or ask a question."),
+        el("p", {}, "Prices, power, boot space and every generation of 92 premium cars. Look one up, describe the car you want, or ask a question."),
         searchBox(el("form", { className: "search", role: "search" }), { placeholder: "Search a car or ask a question" }),
         el("ul", { className: "tries", "aria-label": "Questions to try" }, TRIES.map((q) => el("li", {}, el("a", { href: `#/ask/${encodeURIComponent(q)}` }, q))))),
       credit(photo)),
     el("section", { className: "band" }, el("h2", {}, "Start with one of these"), el("div", { className: "lead" }, LEAD.map((id) => tile(byId.get(id), true))),
       el("p", { className: "note" }, el("a", { className: "button", href: "#/cars" }, `See all ${cars.length} cars`))),
-    el("section", { className: "band dark" }, el("h2", {}, "Same badge, different car"),
-      el("p", { className: "quiet" }, "The BMW M3 has had a four-cylinder, two kinds of straight-six and a V8. Pick a generation to see what changed."), gens(byId.get("bmw-m3"), -1)));
+    evolution(["bmw-m3", "mercedes-benz-g-class", "bmw-m5", "porsche-911-gt3"]));
+}
+
+// One car through the years. Picking a generation fades to its photo and moves its length bar.
+function evolution(ids) {
+  const stage = el("div", { className: "evo-stage" }), facts = el("dl", { className: "evo-facts" }), codes = el("div", { className: "evo-codes", role: "group", "aria-label": "Generation" });
+  const by = el("div", {}), go = el("a", { className: "button" }), chips = el("div", { className: "chips", role: "group", "aria-label": "Car" });
+  const lengthOf = (g) => lastNumber((g.specs.Length || "").replace(/^[\d,.]+[–-]/, ""), "mm");
+  const pickGen = (car, n) => {
+    const g = car.generations[n], longest = Math.max(...car.generations.map((x) => lengthOf(x) || 0)), length = lengthOf(g);
+    [...codes.children].forEach((b, i) => b.setAttribute("aria-pressed", i === n));
+    [...stage.children].forEach((img, i) => img.classList.toggle("on", i === n));
+    const fact = (label, value, extra) => value && el("div", {}, el("dt", {}, label), el("dd", {}, value, extra));
+    const bar = facts.querySelector(".bar i")?.style.width || "0%", now = el("i", { style: `width:${bar}` });
+    facts.replaceChildren(...[fact("Built", g.years), fact("Engine", firstOf(g.specs.Engines)), fact("Gearbox", firstOf(g.specs.Gearbox)),
+      length && fact("Length", `${length.toLocaleString("en-IN")} mm`, el("span", { className: "bar" }, now))].filter(Boolean));
+    if (length) { now.offsetWidth; now.style.width = `${(100 * length) / longest}%`; }
+    go.href = link(car, n);
+    by.replaceChildren(credit(g.photo));
+    go.textContent = `See the ${g.code || car.name}`;
+  };
+  const pickCar = (car) => {
+    [...chips.children].forEach((b) => b.setAttribute("aria-pressed", b.textContent === full(car)));
+    stage.replaceChildren(...car.generations.map((g) => el("img", { src: `img/${g.photo}.webp`, alt: `${full(car)} ${g.code}`, loading: "lazy" })));
+    codes.replaceChildren(...car.generations.map((g, n) => el("button", { type: "button", onclick: () => pickGen(car, n) }, el("b", {}, g.code), el("span", {}, (g.years.match(/\d{4}/) || [""])[0]))));
+    pickGen(car, 0);
+  };
+  const list = ids.map((id) => byId.get(id));
+  chips.append(...list.map((car) => el("button", { type: "button", onclick: () => pickCar(car) }, full(car))));
+  pickCar(list[0]);
+  return el("section", { className: "band dark evo" }, el("div", { className: "evo-head" }, el("h2", {}, "Same badge, different car"), chips), stage, codes, el("div", { className: "evo-foot" }, facts, go), by);
 }
 
 function gens(car, current) {
@@ -278,7 +297,7 @@ function carPage(id, n) {
 
   fill(
     el("section", { className: "car-hero" },
-      el("div", { className: "car-photo" }, g.photo && el("img", { src: `img/${g.photo}.webp`, alt: `${title} ${g.code}` })),
+      el("div", { className: "car-photo", style: g.photo && `background-image:url(img/${g.photo}-s.webp)` }, g.photo && el("img", { src: `img/${g.photo}.webp`, alt: `${title} ${g.code}` })),
       el("div", { className: "car-title" }, el("div", {}, el("h1", {}, title.replace("-", "\u2011")), el("p", {}, [g.code, g.years].filter(Boolean).join(", "))), pickButton(car, "button")),
       el("dl", { className: "numbers" }, numbers), credit(g.photo)),
     india && el("section", { className: "band" }, el("h2", {}, "On sale in India"),
@@ -289,17 +308,46 @@ function carPage(id, n) {
         el("div", {}, el("h3", {}, `${india.variants.length} ${india.variants.length === 1 ? "version" : "versions"}`),
           el("table", { className: "variants" }, el("thead", {}, el("tr", {}, ["Version", "Ex-showroom", "On-road, Delhi"].map((h) => el("th", { scope: "col" }, h)))),
             el("tbody", {}, india.variants.map((v) => el("tr", {}, el("td", {}, v.name), el("td", {}, money(v.lakh)), el("td", {}, v.road ? money(v.road) : "Not listed"))))),
-          el("p", { className: "quiet note" }, "On-road adds tax, registration and insurance. Optional extras aren’t in our source, so check the maker’s configurator for those.")))),
+          el("p", { className: "quiet note" }, "On-road adds tax, registration and insurance. Optional extras aren’t in our source, so check the maker’s configurator for those."), loan(india)))),
     !car.india && n === latest(car) && el("section", { className: "band" }, el("h2", {}, "Not listed new in India"), el("p", {}, "There’s no current India price for this car in our source.")),
     car.generations.length > 1 && el("section", { className: "band mist" }, el("h2", {}, "Generations"), gens(car, n)),
     el("section", { className: "band split" },
       el("div", {}, el("p", { className: "about" }, car.about), el("p", { className: "note" }, el("a", { href: car.url }, "Read more on Wikipedia"))),
       el("div", {}, el("h2", {}, "Specifications"), el("p", { className: "quiet note" }, `${g.code || title}, all markets.`), el("br"), factList(Object.entries(g.specs)))),
+    india && alsoConsider(car),
     el("section", { className: "band dark" }, el("h2", {}, `Ask about the ${g.code || car.name}`), el("p", { className: "quiet" }, "Search everything we hold on this car: engines, special editions, motorsport, safety tests."),
       searchBox(el("form", { className: "search askbar", role: "search" }), { placeholder: "For example: special editions", scope })));
   const strip = main.querySelector(".gens"), here = strip?.querySelector("[aria-current]");
   if (here) strip.scrollLeft = here.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + here.clientWidth / 2;
   document.title = `${title} ${g.code} | Chassis Code`;
+}
+
+function alsoConsider(car) {
+  const others = rivals(cars, car);
+  return others.length > 0 && el("section", { className: "band mist" }, el("div", { className: "row" }, el("h2", {}, "Also consider"),
+    el("a", { className: "button", href: `#/compare/${[car, ...others].slice(0, MOST).map((c) => c.id).join(",")}` }, `Compare with the ${others.slice(0, MOST - 1).map((c) => c.name).join(" and ")}`)),
+    el("p", { className: "quiet" }, "Other brands’ cars of the same type, closest in price, power and size."), el("div", { className: "tiles three" }, others.map((c) => tile(c))));
+}
+
+function loan(india) {
+  const version = el("select", {}, india.variants.map((v, i) => el("option", { value: i }, v.name)));
+  const slider = (min, max, step, value) => el("input", { type: "range", min, max, step, value: String(value), oninput: () => draw() });
+  const down = slider("10", "80", "5", 20), years = slider("1", "7", "1", 5), rate = slider("7", "14", "0.25", 9);
+  const result = el("p", { className: "emi", role: "status" }), detail = el("p", { className: "quiet" });
+  const row = (label, input) => { const out = el("output", {}); return [el("label", {}, el("span", {}, label, out), input), out]; };
+  const [downRow, downOut] = row("Down payment", down), [yearsRow, yearsOut] = row("Loan length", years), [rateRow, rateOut] = row("Interest rate", rate);
+  const rupees = (lakh) => `₹${Math.round(lakh * 1e5).toLocaleString("en-IN")}`;
+  function draw() {
+    const v = india.variants[version.value], price = v.road || v.lakh, borrowed = price * (1 - down.value / 100), each = monthly(borrowed, +rate.value, +years.value);
+    downOut.textContent = `${down.value}%, ${money(price * down.value / 100)}`;
+    yearsOut.textContent = `${years.value} ${years.value === "1" ? "year" : "years"}`;
+    rateOut.textContent = `${rate.value}% a year`;
+    result.replaceChildren(el("b", {}, rupees(each)), " a month");
+    detail.textContent = `On the ${v.road ? "Delhi on-road" : "ex-showroom"} price of ${money(price)}. Total interest ${money(each * years.value * 12 - borrowed)}. An estimate: your bank sets the real rate.`;
+  }
+  version.onchange = draw;
+  draw();
+  return el("div", { className: "loan" }, el("h3", {}, "Monthly payment"), el("label", {}, el("span", {}, "Version"), version), downRow, yearsRow, rateRow, result, detail);
 }
 
 function comparePage(ids) {
@@ -342,14 +390,37 @@ function comparePage(ids) {
     list.length > 0 && el("p", { className: "quiet note" }, "Yellow marks the lowest price, the quickest time or the highest figure. Figures are for the car sold in India where there is one, and for the newest generation elsewhere if not. Power and torque are for the version our source features, so other versions can differ. For plug-in hybrids, power may be the engine alone.")));
 }
 
+const UNCOVERED = /\b(tata|mahindra|maruti|suzuki|honda|nissan|renault|bugatti|pagani|koenigsegg|citroen|peugeot|mazda|subaru|cadillac|chevrolet|genesis|lotus|polestar|rivian|lucid|xiaomi|vinfast)\b/i;
+
+function advice(question, want) {
+  const list = shortlist(cars, want), sort = WANTED[want.sort], best = list.slice(0, 3), rest = list.slice(3, 12);
+  const read = [want.max < Infinity && (want.min ? `${money(want.min)} to ${money(want.max)}` : `Up to ${money(want.max)}`), want.max === Infinity && want.min > 0 && `Over ${money(want.min)}`,
+    want.brands.length > 0 && want.brands.join(", "), want.fuel, want.body, want.seats > 0 && `${want.seats} seats or more`, want.boot > 0 && `Boot of ${want.boot} litres or more`, sort && sort.say[0].toUpperCase() + sort.say.slice(1)].filter(Boolean);
+  const card = ({ car, why, unsure }) => { const t = tile(car); t.querySelector("h3").after(...[why && el("p", { className: "why" }, why), unsure && el("p", { className: "quiet" }, "Our figure may be for a version above your budget")].filter(Boolean)); return t; };
+  fill(el("section", { className: "answer-top" }, el("h1", {}, question), el("p", { role: "status" }, `${list.length || "No"} ${list.length === 1 ? "car fits" : "cars fit"}, from ${cars.filter((c) => c.india).length} on sale in India.`),
+      el("ul", { className: "read", "aria-label": "How we read your question" }, read.map((x) => el("li", {}, x)))),
+    list.length ? el("section", { className: "band" }, el("div", { className: "row" }, el("h2", {}, best.length > 1 ? "Best fits" : "Best fit"), best.length > 1 && el("a", { className: "button", href: `#/compare/${best.map((x) => x.car.id).join(",")}` }, `Compare these ${best.length}`)),
+      el("div", { className: "tiles three" }, best.map(card)), rest.length > 0 && [el("h2", { className: "later" }, "Also fit"), el("div", { className: "tiles" }, rest.map(card))])
+      : el("section", { className: "band" }, el("h2", {}, "Nothing fits all of that"), el("p", { className: "note" }, "Raise the budget or drop one of the conditions above, then search again.")),
+    el("section", { className: "band mist" }, el("p", { className: "note" }, "Matched on starting ex-showroom prices and specifications, not opinion. A car appears if its cheapest version is in budget, so the engine you want may cost more. Cars without a listed figure come last.")));
+}
+
 function answers(question) {
-  const status = el("p", { role: "status" }, "Searching…"), body = el("div", {});
-  fill(el("section", { className: "answer-top" }, el("h1", {}, question), status), body);
+  const want = readQuestion(question, [...new Set(cars.map((c) => c.brand))]);
+  if (want) return advice(question, want);
+  const status = el("p", { role: "status" }, "Searching…"), quote = el("div", { className: "quote" }), body = el("div", {});
+  fill(el("section", { className: "answer-top" }, el("h1", {}, question), status, quote), body);
+  const missingMake = question.match(UNCOVERED)?.[0];
   ask(question, (reply) => {
     if (reply.error) { status.textContent = reply.error; return; }
     if (reply.modelFailed) { status.textContent = "Showing exact-word matches only. The meaning search couldn’t download. Search again to retry."; return; }
-    const { results, ms, complete } = reply;
-    status.textContent = !complete ? "These match your exact words. Better matches are loading (34 MB, first time only)."
+    const { results, ms, complete, line, onTopic = true } = reply;
+    if (line) {
+      const from = results[line.place], at = carOf(from);
+      quote.replaceChildren(el("h2", {}, "Closest line in the source"), el("blockquote", {}, ...highlight(line.line, question)), el("p", {}, el("a", { href: link(at.car, at.n) }, [full(at.car), at.car.generations[at.n].code].filter(Boolean).join(" ")), ", ", el("a", { href: from.url }, "Wikipedia")));
+      if (body.childElementCount) return;             // the passages are already on screen
+    }
+    status.textContent = missingMake ? `We don’t cover ${missingMake[0].toUpperCase() + missingMake.slice(1)}. These are the closest passages about cars we do cover.` : !onTopic ? "This doesn’t look like a question about our cars, so these matches are probably wrong." : !complete ? "These match your exact words. Better matches are loading (34 MB, first time only)."
       : results.some((h) => h.keyword_rank) ? `Best passages from ${cars.length} Wikipedia articles, found in ${ms} ms.` : "None of your words appear in our pages. These are the closest by meaning, so they may be off.";
     if (!results.length) return;
     const [top, ...rest] = results, { car, n } = carOf(top), g = car.generations[n];
@@ -380,16 +451,22 @@ function how() {
   };
   const pick = el("div", { className: "pick" }, DEMOS.map((q) => el("button", { type: "button", onclick: () => run(q) }, q)));
   fill(
-    el("section", { className: "band dark" }, el("h1", {}, "How it works"), el("p", { className: "quiet note" }, "When you ask a question, the app finds the passage that answers it and tells you which generation of the car it’s about."),
+    el("section", { className: "band dark" }, el("h1", {}, "How it works"), el("p", { className: "quiet note" }, "Every question is first sorted into one of two kinds. Buying questions are answered from a price table. Everything else is answered from passages, each labelled with its exact generation."),
       el("ol", { className: "steps" },
         el("li", {}, el("h3", {}, "Collect"), el("p", { className: "quiet" }, `Save the Wikipedia article for each of ${cars.length} cars, with the exact version, so sources can be checked.`)),
         el("li", {}, el("h3", {}, "Cut and label"), el("p", { className: "quiet" }, "Split each article by section and write the car and generation on every piece."), el("code", {}, "BMW M3, E46 generation, Engine")),
         el("li", {}, el("h3", {}, "Search twice"), el("p", { className: "quiet" }, "One search looks for your exact words. The other looks for the same meaning in different words."), el("code", {}, "“boot space” also finds “luggage capacity”")),
-        el("li", {}, el("h3", {}, "Merge"), el("p", { className: "quiet" }, "Passages that rank well in both lists rise to the top. If you name a code such as W205, that car goes first.")))),
+        el("li", {}, el("h3", {}, "Merge"), el("p", { className: "quiet" }, "Passages that rank well in both lists rise to the top. If you name a code such as W205, that car goes first.")),
+        el("li", {}, el("h3", {}, "Quote"), el("p", { className: "quiet" }, "Compare every sentence in the top three passages with your question, and show the closest one word for word.")))),
     el("section", { className: "band" }, el("h2", {}, "Watch it rank"), el("p", {}, "Pick a question. The table shows where each search placed a passage, and where it finished after merging."), pick, table),
+    el("section", { className: "band dark split" },
+      el("div", {}, el("h2", {}, "Two kinds of question"), el("p", { className: "quiet note" }, "“SUV under 80 lakh” isn’t written in any article, so searching text for it fails. Those questions become filters instead. Try both.")),
+      el("div", { className: "kinds" }, [["Buying, from the price table", "SUV under 80 lakh with a big boot"], ["Facts, from the passages", "Where is the Range Rover Evoque made?"]].map(([kind, q]) => el("a", { href: `#/ask/${encodeURIComponent(q)}` }, el("span", { className: "quiet" }, kind), el("b", {}, q))))),
     el("section", { className: "band mist split" },
-      el("div", {}, el("h2", {}, "Does it work?"), el("p", { className: "note" }, "On ten test questions with known answers, a result counts only if it’s the right car, the right generation and contains the fact.")),
-      el("div", {}, factList([["Exact words only", "9 of 10 found, 5 ranked first"], ["Meaning only", "10 of 10 found, 6 ranked first"], ["Both together", "10 of 10 found, 8 ranked first"]]), el("p", { className: "quiet note" }, "The questions were written with the articles open, so they’re on the easy side. It finds passages. It doesn’t write answers, and it can return a near miss when the answer isn’t there."))),
+      el("div", {}, el("h2", {}, "Does it work?"), el("p", { className: "note" }, "Forty test questions with known answers. A result counts only if the right car, the right generation and the fact itself are in the top five.")),
+      el("div", {}, el("div", { className: "scores" }, [["Exact words only", 34], ["Meaning only", 33], ["Both together", 39]].map(([label, n]) => el("div", { className: n === 39 ? "top-figure" : null }, el("span", {}, label), el("b", {}, `${n} of 40`), el("span", { className: "bar" }, el("i", { style: `width:${n * 2.5}%` }))))),
+        el("p", { className: "quiet note" }, "The right passage comes first 26 times out of 40, and the quoted line holds the fact 24 times out of 40, so read the passage too. The questions were written alongside the search, not collected from real users."),
+        el("h3", { className: "later" }, "Tried and left out"), el("p", { className: "note" }, "A second AI model that re-sorts the results, and a boost for naming a car. Neither did better on the 15 questions kept aside for checking, so neither is here."))),
     el("section", { className: "band split" },
       el("div", {}, el("h2", {}, "Where it runs"), el("p", { className: "note", id: "where" })),
       el("div", {}, factList([["Prepare data", "Python"], ["Store and search", "Postgres with pgvector"], ["Serve", "FastAPI"], ["Live site", "The same search in JavaScript, in your browser"]]), el("p", { className: "note" }, el("a", { href: "https://github.com/shozaammm/chassis-code/blob/main/HOW_IT_WORKS.md" }, "Read how every file works")))));
@@ -400,6 +477,20 @@ function how() {
 const missing = () => fill(el("section", { className: "band" }, el("h1", {}, "That page doesn’t exist"), el("p", { className: "note" }, el("a", { className: "button", href: "#/cars" }, "See all cars"))));
 
 /* ---------- Moving between screens ---------- */
+
+// Where the browser supports it, the photo you click grows into the next page's photo.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let clicked;
+addEventListener("click", (event) => { clicked = event.target.closest?.('a[href^="#/car/"]')?.querySelector("img"); }, true);
+function move() {
+  if (!document.startViewTransition || calm.matches) return show(false);
+  if (clicked) {
+    main.querySelectorAll(".car-photo img").forEach((img) => { img.style.viewTransitionName = "none"; });
+    clicked.style.viewTransitionName = "car";
+  }
+  clicked = null;
+  document.startViewTransition(() => show(false));
+}
 
 function show(first) {
   const [, screen = "", ...rest] = location.hash.split("/");
@@ -428,7 +519,7 @@ try {
   searchBox($("top-search"), { placeholder: "Search a car or ask a question" });
   const old = new URLSearchParams(location.search).get("q");      // links shared from the first version
   if (old && !location.hash) history.replaceState(null, "", `${location.pathname}#/ask/${encodeURIComponent(old)}`);
-  addEventListener("hashchange", () => show(false));
+  addEventListener("hashchange", move);
   show(true);
 } catch (error) {
   console.error(error);

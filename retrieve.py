@@ -18,9 +18,10 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from db import pool
-from embed import embed_question
+from embed import embed_question, model
 
 POOL = 40        # how many each search puts forward before merging
+OFF_TOPIC = 0.58 # best meaning score below this: the question isn't about these cars
 RRF = 60         # merging constant: the usual default, softens the gap between ranks
 STOP = set("a an the is are was were of in on for to and or with what which who how does do did "
            "it its this that my me i you can should would has have at by from be as about".split())
@@ -89,6 +90,41 @@ def search(question, top=6, method="hybrid"):
         row["meaning_rank"] = meaning.index(i) + 1 if i in meaning else None
         results.append(row)
     return results
+
+
+def lines_of(hit):
+    """Cut a passage into sentences, or a table into its rows."""
+    body = hit["text"].partition("\n")[2].split("\n")
+    if hit["kind"] == "text":
+        body = [s.strip("- ") for line in body for s in re.split(r'(?<=[.!?])\s+(?=[A-Z"“])', line)]
+    return [s for s in body if len(s) > 25]
+
+
+def closest_line(question, hits, look_in=3):
+    """The one line, from the top passages, that best fits the question. Quoted, never rewritten.
+
+    Mostly meaning, plus a little for sharing the question's rarer words.
+    """
+    index = library()[2]
+    lines = [(place, line) for place, hit in enumerate(hits[:look_in]) for line in lines_of(hit)]
+    if not lines:
+        return None
+    ask = embed_question(question)
+    vectors = np.array(list(model().embed([f"{hits[p]['car']}: {line}"[:600] for p, line in lines])))
+    meaning = vectors @ ask / (np.linalg.norm(vectors, axis=1) * np.linalg.norm(ask))
+    worth = {w: max(index.idf.get(w, 8), 0) for w in set(words(question))}
+    total = sum(worth.values()) or 1
+    shared = [sum(worth[w] for w in worth.keys() & set(words(line))) / total for _, line in lines]
+    place, line = lines[int(np.argmax(meaning + 0.2 * np.array(shared)))]
+    return {"place": place, "line": line}
+
+
+def on_topic(question):
+    """False when even the best passage is far from the question."""
+    with pool().connection() as conn:
+        vector = "[" + ",".join(map(str, embed_question(question))) + "]"
+        best = conn.execute("SELECT max(1 - (embedding <=> %s::vector)) AS score FROM chunks", (vector,)).fetchone()["score"]
+    return best >= OFF_TOPIC
 
 
 if __name__ == "__main__":

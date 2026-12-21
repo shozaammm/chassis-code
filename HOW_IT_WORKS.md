@@ -83,8 +83,21 @@ Searching text is good for "what engine did it have?" and bad for "under ₹1 cr
 
 **Chassis codes first.** If the question names a code such as W205, pieces from that generation move to the front. This fixed W206 passages appearing under W205 questions.
 
+**The closest line.** `closest_line()` cuts the top three passages into sentences and scores each one the same way: mostly meaning, plus a little for sharing rare words. The winner is quoted exactly, never rewritten, so it can be off target but it can't invent a fact.
+
+**Off topic.** If even the best passage has a meaning score below 0.58, the page says the question doesn't look like it's about these cars. It caught 4 of 5 silly questions and wrongly refused none of the 40 real ones. A question about a car we don't cover can still slip past.
+
+### `docs/advisor.js`: buying questions
+"SUV under 80 lakh with a big boot" isn't written in any article, so searching text for it is the wrong tool. `readQuestion()` decides which kind of question it is. This is called **query routing**. A buying question becomes filters on the price table, like picking options on a configurator. Everything else goes to the search above.
+
+It's plain rules, not AI, so the page can show exactly how it read you. **The trap:** the Audi Q8 starts at ₹1.1 crore, but its listed 640 hp belongs to a version costing far more. So when you sort by power or speed, cars whose top version is over your budget go to the back, with a note.
+
+The same file finds rivals and works out the loan. `test_advisor.mjs` checks all of it.
+
 ### `test_search.py` and `tests_search.json`: is it any good?
 Questions with known answers, scored for each method. This is an **eval**. Without it, "I improved the search" is a feeling. It's a stopwatch: change one thing, run the lap again.
+
+The questions are in groups. `tune` ones you may look at while improving things. `check` ones are kept aside, because a change that only helps questions you've already seen is like a setup that only works on one corner. A second AI model for re-sorting results gained two first places on `tune` and none on `check`, so it was left out. **Being able to say what you tried and dropped is a strong interview answer.**
 
 ### `api.py`: the backend
 A **backend** is a program that waits for requests and replies. An **API** is the list of requests it understands. This one has two:
@@ -102,6 +115,7 @@ It replies in **JSON**, plain text that both Python and JavaScript can read. It 
 |---|---|
 | `index.html` | What's on the page |
 | `style.css` | How it looks |
+| `advisor.js` | Buying questions, rivals and loan sums |
 | `app.js` | Every screen: home, cars, one car, compare, answers, how it works |
 | `worker.js` | The search engine for the live site |
 | `data/` | The cars, from `catalogue.py`, and the search pieces, from `export.py` |
@@ -130,6 +144,8 @@ GitHub Pages only hands out files. It can't run Python or a database. The choice
 **The cost:** the search logic exists twice. Change `retrieve.py` and you must change `worker.js` too. A project with more data would need a real server.
 
 ### Design decisions
+- **One typeface, two widths.** Archivo stretched wide for names, like the badge on a boot lid, and normal width for facts.
+- **Motion only when it explains something.** The photo you click grows into the next page (the browser's View Transitions feature), bars grow to their value, and generations fade into each other. If someone's device asks for less motion, all of it is off.
 - **Photos on black, names in a light serif.** Car makers present cars this way because it lets the car do the talking.
 - **Yellow means one thing:** this is the match, or the best figure in a comparison. Used everywhere, it would mean nothing.
 - **Price and key numbers first, details further down.** Most people want five facts before fifty.

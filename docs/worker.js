@@ -3,11 +3,12 @@
 // so the page never freezes while it thinks.
 
 const POOL = 40, RRF = 60, SIZE = 384;
+const OFF_TOPIC = 0.58;                             // best meaning score below this: not about these cars
 const K1 = 1.5, B = 0.75, EPSILON = 0.25;          // the defaults of Python's rank_bm25
 const STOP = new Set(("a an the is are was were of in on for to and or with what which who how does do did " +
   "it its this that my me i you can should would has have at by from be as about").split(" "));
 
-let rows, index, vectors, model;
+let rows, index, vectors, lengths, model, bestMeaning = 1;
 
 const words = (text) => {
   text = text.toLowerCase();
@@ -64,9 +65,11 @@ async function byMeaning(question) {
   for (let i = 0, at = 0; i < rows.length; i++) {
     let sum = 0;
     for (let d = 0; d < SIZE; d++) sum += data[d] * vectors[at++];
-    scores[i] = sum;
+    scores[i] = sum / lengths[i];
   }
-  return best(scores, () => true);
+  const found = best(scores, () => true);
+  bestMeaning = scores[found[0]];
+  return found;
 }
 
 async function search(question, top = 6) {
@@ -80,9 +83,37 @@ async function search(question, top = 6) {
   const ids = [...points.keys()].sort((a, b) => wanted(b) - wanted(a) || points.get(b) - points.get(a));
   const rank = (list, i) => list.indexOf(i) + 1 || null;
   return {
-    ms: Math.round(performance.now() - start), complete: !!model,
+    ms: Math.round(performance.now() - start), complete: !!model, onTopic: !model || bestMeaning >= OFF_TOPIC,
     results: ids.slice(0, top).map((i) => ({ ...rows[i], keyword_rank: rank(keyword, i), meaning_rank: rank(meaning, i) })),
   };
+}
+
+// Cut a passage into sentences, or a table into its rows.
+function linesOf(hit) {
+  let body = hit.text.split("\n");
+  if (hit.kind === "text") body = body.flatMap((line) => line.split(/(?<=[.!?])\s+(?=[A-Z"“])/)).map((s) => s.replace(/^[- ]+|[- ]+$/g, ""));
+  return body.filter((s) => s.length > 25);
+}
+
+// The one line, from the top passages, that best fits the question. Quoted, never rewritten.
+async function closestLine(question, hits) {
+  const lines = hits.slice(0, 3).flatMap((hit, place) => linesOf(hit).map((line) => ({ place, line })));
+  if (!lines.length) return null;
+  const { data: asked } = await model(question, { pooling: "cls", normalize: true });
+  const worth = new Map([...new Set(words(question))].map((w) => [w, Math.max(index.worth.get(w) ?? 8, 0)]));
+  const total = [...worth.values()].reduce((a, b) => a + b, 0) || 1;
+  let top = -1, winner = null;
+  for (let at = 0; at < lines.length; at += 8) {
+    const batch = lines.slice(at, at + 8);
+    const { data } = await model(batch.map(({ place, line }) => `${hits[place].car}: ${line}`.slice(0, 600)), { pooling: "cls", normalize: true });
+    batch.forEach((item, n) => {
+      let score = 0;
+      for (let d = 0; d < SIZE; d++) score += data[n * SIZE + d] * asked[d];
+      for (const w of new Set(words(item.line))) score += 0.2 * (worth.get(w) || 0) / total;
+      if (score > top) { top = score; winner = item; }
+    });
+  }
+  return winner;
 }
 
 const get = async (path) => {
@@ -98,6 +129,7 @@ const ready = (async () => {
     return { ...data.pages[page], generation, section, kind, text, codes: own.length ? own : codes(data.pages[page].car) };
   });
   vectors = new Int8Array(bytes);
+  lengths = Float64Array.from(rows, (_, i) => Math.hypot(...vectors.subarray(i * SIZE, (i + 1) * SIZE)));
   buildIndex();
 })();
 
@@ -109,19 +141,28 @@ const loadModel = () => loading ||= (async () => {
 })();
 
 let latest = 0;
+async function addLine(id, question, reply) {
+  if (id !== latest || !reply.onTopic) return;
+  const line = await closestLine(question, reply.results);
+  if (id === latest) postMessage({ id, ...reply, line });
+}
 onmessage = async ({ data: { id, question } }) => {
   latest = id;
   try {
     await ready;
-    postMessage({ id, ...await search(question) });
+    const quick = await search(question);
+    postMessage({ id, ...quick });
+    if (model) return void await addLine(id, question, quick);
   } catch (error) {
     postMessage({ id, error: String(error) });
     return;
   }
-  if (model) return;
   try {
     await loadModel();
-    if (id === latest) postMessage({ id, ...await search(question) });
+    if (id !== latest) return;
+    const full = await search(question);
+    postMessage({ id, ...full });
+    await addLine(id, question, full);
   } catch (error) {
     loading = null;                                  // let the next search try again
     postMessage({ id, modelFailed: String(error) });
