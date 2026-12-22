@@ -217,7 +217,7 @@ function home() {
 }
 
 // One car through the years. Picking a generation fades to its photo and moves its length bar.
-function evolution(ids) {
+function evolution(ids, title = "Same badge, different car", start = 0) {
   const stage = el("div", { className: "evo-stage" }), facts = el("dl", { className: "evo-facts" }), codes = el("div", { className: "evo-codes", role: "group", "aria-label": "Generation" });
   const by = el("div", {}), go = el("a", { className: "button" }), chips = el("div", { className: "chips", role: "group", "aria-label": "Car" });
   const lengthOf = (g) => lastNumber((g.specs.Length || "").replace(/^[\d,.]+[–-]/, ""), "mm");
@@ -234,16 +234,16 @@ function evolution(ids) {
     by.replaceChildren(credit(g.photo));
     go.textContent = `See the ${g.code || car.name}`;
   };
-  const pickCar = (car) => {
+  const pickCar = (car, n = 0) => {
     [...chips.children].forEach((b) => b.setAttribute("aria-pressed", b.textContent === full(car)));
     stage.replaceChildren(...car.generations.map((g) => el("img", { src: `img/${g.photo}.webp`, alt: `${full(car)} ${g.code}`, loading: "lazy" })));
     codes.replaceChildren(...car.generations.map((g, n) => el("button", { type: "button", onclick: () => pickGen(car, n) }, el("b", {}, g.code), el("span", {}, (g.years.match(/\d{4}/) || [""])[0]))));
-    pickGen(car, 0);
+    pickGen(car, n);
   };
   const list = ids.map((id) => byId.get(id));
   chips.append(...list.map((car) => el("button", { type: "button", onclick: () => pickCar(car) }, full(car))));
-  pickCar(list[0]);
-  return el("section", { className: "band dark evo" }, el("div", { className: "evo-head" }, el("h2", {}, "Same badge, different car"), chips), stage, codes, el("div", { className: "evo-foot" }, facts, go), by);
+  pickCar(list[0], start);
+  return el("section", { className: "band dark evo" }, el("div", { className: "evo-head" }, el("h2", {}, title), list.length > 1 && chips), stage, codes, el("div", { className: "evo-foot" }, facts, go), by);
 }
 
 function gens(car, current) {
@@ -428,8 +428,9 @@ function answers(question) {
       el("div", { className: "best" },
         el("div", {}, el("a", { href: link(car, n) }, shot(g.photo, "", false)), credit(g.photo), el("br"), el("h2", {}, full(car)), el("p", { className: "quiet note" }, whereIn(top)),
           el("p", { className: "note" }, el("a", { className: "button", href: link(car, n) }, `See the ${g.code || car.name}`)), el("p", { className: "note" }, el("a", { href: top.url }, "Check the source on Wikipedia"))),
-        passage(top, question)),
-      el("h2", {}, "Other matches"),
+        passage(top, question))),
+      car.generations.length < 2 ? "" : evolution([car.id], `Every ${full(car)} generation`, n),
+      el("section", { className: "band" }, el("h2", {}, "Other matches"),
       el("ul", { className: "others" }, rest.map((hit) => { const at = carOf(hit); return el("li", {}, el("details", {},
         el("summary", {}, shot(at.car.generations[at.n].photo, ""), el("div", {}, el("h3", {}, full(at.car)), el("span", { className: "quiet" }, whereIn(hit)))),
         el("div", {}, passage(hit, question), el("p", { className: "note" }, el("a", { href: link(at.car, at.n) }, "See this car"), "  ", el("a", { href: hit.url }, "Wikipedia source"))))); }))));
