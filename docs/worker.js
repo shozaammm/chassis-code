@@ -146,11 +146,11 @@ async function addLine(id, question, reply) {
   const line = await closestLine(question, reply.results);
   if (id === latest) postMessage({ id, ...reply, line });
 }
-onmessage = async ({ data: { id, question } }) => {
+onmessage = async ({ data: { id, question, top = 6 } }) => {
   latest = id;
   try {
     await ready;
-    const quick = await search(question);
+    const quick = await search(question, top);
     postMessage({ id, ...quick });
     if (model) return void await addLine(id, question, quick);
   } catch (error) {
@@ -160,7 +160,7 @@ onmessage = async ({ data: { id, question } }) => {
   try {
     await loadModel();
     if (id !== latest) return;
-    const full = await search(question);
+    const full = await search(question, top);
     postMessage({ id, ...full });
     await addLine(id, question, full);
   } catch (error) {
